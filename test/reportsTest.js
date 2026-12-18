@@ -109,6 +109,23 @@ const week = resolvePeriod({ period: 'week', date: '2026-09-21' });
   check('Daily totals: Day/Night headcount', d21.day === 1 && d21.night === 1 && d21.noShow === 1);
 }
 {
+  const r = buildReport('daily-hours', ctx, rows, week);
+  const s = r.sections[0];
+  const at = (d) => s.rows.find((x) => x.date === d);
+  check('Daily hours: one line per date in the period, even with no hours', s.rows.length === 7 && at('2026-09-27').hours === 0);
+  check('Daily hours: a Day + Night double adds to both columns', at('2026-09-21').dayHours === 9.08 && at('2026-09-21').nightHours === 15 && at('2026-09-21').hours === 24.08);
+  check('Daily hours: a Night stays on the date it starts', at('2026-09-23').nightHours === 14.2 && at('2026-09-24').nightHours === 0);
+  check('Daily hours: no double-shift or worker columns', s.columns.map((c) => c.key).join() === 'date,dayHours,nightHours,hours');
+  check('Daily hours: totals at the end', s.totals.hours === 45.11 && s.totals.dayHours === 15.91 && s.totals.nightHours === 29.2);
+  const day = buildReport('daily-hours', ctx, rows, resolvePeriod({ period: 'day', date: '2026-09-22' }));
+  check('Daily hours: a single date', day.sections.length === 1 && day.sections[0].rows.length === 1 && day.sections[0].rows[0].dayHours === 6.83);
+  const late = row(W2, '2026-10-02', NIGHT, { checkIn: eat('2026-10-02', '17:00'), checkOut: eat('2026-10-03', '08:00'), hoursWorked: 15, status: 'on-time' });
+  const multi = buildReport('daily-hours', ctx, [...rows, late], resolvePeriod({ period: 'range', from: '2026-09-21', to: '2026-10-05' }));
+  check('Daily hours: over two months, a section per month then a period total', multi.sections.map((x) => x.title).join() === 'September 2026,October 2026,Period total');
+  const recap = multi.sections[2];
+  check('Daily hours: period total sums the months', recap.rows.length === 2 && recap.rows[1].nightHours === 15 && recap.totals.hours === 60.11);
+}
+{
   const r = buildReport('crew', ctx, rows, week);
   check('Crew: overview + one section per crew incl. non-crew', r.sections.length === 3 && r.sections[2].title === 'Not in a crew');
 }

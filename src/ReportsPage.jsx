@@ -13,7 +13,7 @@ const PERIOD_LABEL = { day: 'Day', week: 'Week', month: 'Month', range: 'Date ra
 // listed here still appears, under "Other".
 const TYPE_GROUPS = [
   ['Day to day', ['daily', 'timesheet', 'exceptions']],
-  ['Summaries', ['summary', 'individual', 'hours', 'daily-totals', 'crew']],
+  ['Summaries', ['summary', 'individual', 'hours', 'daily-totals', 'daily-hours', 'crew']],
   ['Registers and records', ['register', 'detailed', 'approvals']]
 ];
 function groupTypes(types) {
