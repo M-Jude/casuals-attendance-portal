@@ -45,13 +45,18 @@ function formatCell(col, v) {
     case 'time': return eatClock(v);
     case 'datetime': return `${formatDateLabel(new Date(new Date(v).getTime() + 3 * 3600000).toISOString())} ${eatClock(v)}`;
     case 'hours': return typeof v === 'number' ? v.toFixed(2) : v;
+    case 'hm': {
+      if (typeof v !== 'number') return v;
+      const mins = Math.round(v * 60);
+      return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
+    }
     case 'pct': return typeof v === 'number' ? `${v % 1 ? v.toFixed(1) : v}%` : v;
     case 'minutes': return typeof v === 'number' ? `${v} min` : v;
     case 'status': return String(v).split(',').map((k) => TAG_LABEL[k] || k).join(' · ');
     default: return String(v);
   }
 }
-const isNumeric = (c) => ['hours', 'int', 'pct', 'minutes', 'time', 'code'].includes(c.type);
+const isNumeric = (c) => ['hours', 'hm', 'int', 'pct', 'minutes', 'time', 'code'].includes(c.type);
 
 const choiceKey = (c) => (c.type === 'code' ? 'dates' : c.key);
 
@@ -80,7 +85,7 @@ function pageWithGroups(allRows, pageData) {
 // Status sorts Late in + Early out first, then Late in, then Early out, then blank.
 const STATUS_ORDER_KEY = { 'late-in,early-out': 0, 'late-in': 1, 'early-out': 2 };
 // Number columns sort biggest first on the first click.
-const NUMERIC_FIRST_DESC = new Set(['hours', 'int', 'pct', 'minutes']);
+const NUMERIC_FIRST_DESC = new Set(['hours', 'hm', 'int', 'pct', 'minutes']);
 
 function ReportTable({ section, hidden, printing }) {
   const { totals } = section;

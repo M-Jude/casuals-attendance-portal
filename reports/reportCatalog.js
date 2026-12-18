@@ -5,8 +5,9 @@
 // on-screen preview) all draw the same thing:
 //   { type, title, subtitle, period, kpis: [{ label, value, sub, tone }],
 //     sections: [{ title, note, columns, rows, totals }], notes, landscape }
-// Column types: text | id | date | time | datetime | hours | int | pct |
-// status | code | minutes.
+// Column types: text | id | date | time | datetime | hours | hm | int | pct |
+// status | code | minutes. "hm" holds decimal hours like "hours" but shows
+// them as hours:minutes (15.85 -> 15:51).
 //
 // No database or HTTP here — see routes/reports.js for loading.
 
@@ -110,7 +111,7 @@ const COLUMN_LABELS = {
   escalatedAt: 'Escalated', approvedAt: 'Approved at', approvedBy: 'Approved by',
   waitHours: 'Wait (h)', comment: 'Comment',
   double: 'Double shifts', doubleHours: 'Double-shift hours', changeover: 'Changeover',
-  dayHours: 'Day hours', nightHours: 'Night hours', month: 'Month'
+  dayHours: 'Day hours', nightHours: 'Night hours', month: 'Month', hoursHm: 'Total (h:mm)'
 };
 
 const REPORT_COLUMNS = {
@@ -122,7 +123,7 @@ const REPORT_COLUMNS = {
   hours: ['id', 'worker', 'crew', 'day', 'night', 'double', 'worked', 'hours', 'doubleHours', 'approvedShifts', 'approvedHours', 'pendingShifts', 'pendingHours', 'changed'],
   exceptions: ['date', 'shift', 'id', 'worker', 'crew', 'scheduled', 'checkIn', 'checkOut', 'minutes', 'missing', 'source', 'changeover', 'status', 'hours', 'late', 'noShow', 'earlyOut', 'issues'],
   'daily-totals': ['date', 'day', 'night', 'double', 'worked', 'late', 'missing', 'noShow', 'hours', 'approved'],
-  'daily-hours': ['date', 'month', 'dayHours', 'nightHours', 'hours'],
+  'daily-hours': ['date', 'month', 'dayHours', 'nightHours', 'hours', 'hoursHm'],
   crew: ['crew', 'date', 'shift', 'workers', 'scheduled', 'worked', 'double', 'late', 'missing', 'noShow', 'hours', 'rate', 'approved', 'approval'],
   approvals: ['batch', 'state', 'records', 'dueAt', 'escalatedAt', 'approvedAt', 'approvedBy', 'waitHours', 'comment'],
   detailed: ['date', 'shift', 'id', 'worker', 'crew', 'checkIn', 'checkOut', 'hours', 'status', 'flags', 'approval']
@@ -891,16 +892,21 @@ function buildDailyHours(ctx, rows, period) {
     if (r.shift.name === 'Night') line.nightHours += r.hoursWorked; else line.dayHours += r.hoursWorked;
     line.hours += r.hoursWorked;
   }
-  const lines = [...byDate.values()].map((l) => ({ ...l, dayHours: round2(l.dayHours), nightHours: round2(l.nightHours), hours: round2(l.hours) }));
+  // hoursHm is the same total, shown as hours:minutes (column type "hm").
+  const lines = [...byDate.values()].map((l) => ({ ...l, dayHours: round2(l.dayHours), nightHours: round2(l.nightHours), hours: round2(l.hours), hoursHm: round2(l.hours) }));
   const sumOf = (list, k) => round2(list.reduce((a, l) => a + l[k], 0));
-  const totalsOf = (list) => ({ dayHours: sumOf(list, 'dayHours'), nightHours: sumOf(list, 'nightHours'), hours: sumOf(list, 'hours') });
+  const totalsOf = (list) => ({ dayHours: sumOf(list, 'dayHours'), nightHours: sumOf(list, 'nightHours'), hours: sumOf(list, 'hours'), hoursHm: sumOf(list, 'hours') });
   const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
   const columns = [
     { ...COL.date, width: 1.8 },
     { key: 'dayHours', label: 'Day hours', type: 'hours', width: 1 },
     { key: 'nightHours', label: 'Night hours', type: 'hours', width: 1 },
-    { key: 'hours', label: 'Total hours', type: 'hours', width: 1 }
+    { key: 'hours', label: 'Total hours', type: 'hours', width: 1 },
+    { key: 'hoursHm', label: 'Total (h:mm)', type: 'hm', width: 1 }
   ];
+  // "15 h 51 min" for 15.85 (reportFormat's hoursToHm needs this module, so not shared).
+  const hm = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+  const decimalNote ='hours are decimal: 0.25 = 15 min, 0.50 = 30 min, 0.75 = 45 min; Total (h:mm) shows the same total in hours and minutes';
 
   const byMonth = new Map();
   for (const l of lines) {
@@ -913,16 +919,16 @@ function buildDailyHours(ctx, rows, period) {
 
   let sections;
   if (byMonth.size <= 1) {
-    sections = [{ title: 'Per day', note: days(lines.length), columns, rows: lines, totals: { date: `Total, ${days(lines.length)}`, ...grand } }];
+    sections = [{ title: 'Per day', note: `${days(lines.length)} · ${decimalNote}`, columns, rows: lines, totals: { date: `Total, ${days(lines.length)}`, ...grand } }];
   } else {
     // Longer than a month: a section per month, then a month-by-month recap
     // ending in the period's total.
     sections = [...byMonth.entries()].map(([m, list]) => ({
-      title: monthName(m), note: days(list.length), columns, rows: list, totals: { date: `${monthName(m)} total`, ...totalsOf(list) }
+      title: monthName(m), note: `${days(list.length)} · ${decimalNote}`, columns, rows: list, totals: { date: `${monthName(m)} total`, ...totalsOf(list) }
     }));
     sections.push({
       title: 'Period total',
-      note: `${byMonth.size} months · ${days(lines.length)}`,
+      note: `${byMonth.size} months · ${days(lines.length)} · ${decimalNote}`,
       columns: [{ key: 'month', label: 'Month', type: 'text', width: 1.8 }, ...columns.slice(1)],
       rows: [...byMonth.entries()].map(([m, list]) => ({ month: monthName(m), ...totalsOf(list) })),
       totals: { month: `Total, ${days(lines.length)}`, ...grand }
@@ -932,13 +938,18 @@ function buildDailyHours(ctx, rows, period) {
   return {
     title: 'Daily hours summary',
     kpis: [
-      { label: 'Total hours', value: grand.hours.toFixed(1), sub: `over ${days(lines.length)}`, tone: 'navy' },
-      { label: 'Day shift hours', value: grand.dayHours.toFixed(1), sub: 'including the Day part of double shifts', tone: 'teal' },
-      { label: 'Night shift hours', value: grand.nightHours.toFixed(1), sub: 'including the Night part of double shifts', tone: 'teal' },
-      { label: 'Average per day', value: lines.length ? (grand.hours / lines.length).toFixed(1) : '0.0', sub: 'hours across both shifts', tone: 'grey' }
+      { label: 'Total hours', value: grand.hours.toFixed(2), sub: `${hm(grand.hours)} over ${days(lines.length)}`, tone: 'navy' },
+      { label: 'Day shift hours', value: grand.dayHours.toFixed(2), sub: `${hm(grand.dayHours)}, incl. the Day part of double shifts`, tone: 'teal' },
+      { label: 'Night shift hours', value: grand.nightHours.toFixed(2), sub: `${hm(grand.nightHours)}, incl. the Night part of double shifts`, tone: 'teal' },
+      { label: 'Average per day', value: lines.length ? (grand.hours / lines.length).toFixed(2) : '0.00', sub: `${hm(lines.length ? grand.hours / lines.length : 0)} across both shifts`, tone: 'grey' }
     ],
     sections,
-    notes: ['A double shift adds its Day hours to the Day column and its Night hours to the Night column, each on the date that shift is dated. A shift with a missing clock-in or clock-out has no hours until it is corrected.']
+    notes: [
+      'Hours are decimal hours: the figure after the point is a fraction of an hour, not minutes. Minutes divided by 60 give that fraction - 15 min = 0.25 h, 30 min = 0.50 h, 45 min = 0.75 h, 6 min = 0.10 h, 1 min is about 0.017 h. To go back, multiply the fraction by 60: 0.85 h x 60 = 51 min.',
+      'Example: clocked in 07:49 and out 17:25 is 9 h 36 min = 9.60 h (36 / 60 = 0.60); 08:30 to 14:45 is 6 h 15 min = 6.25 h (15 / 60 = 0.25). Together 9.60 + 6.25 = 15.85 h, which is 15 h 51 min - shown as 15:51 in Total (h:mm), never 15 h 85 min.',
+      'Each shift is timed from its clock-in to its clock-out to the second and rounded to 0.01 h (36 seconds), so a shift can read 9.59 or 9.61 where the clock times alone suggest 9.60.',
+      'A double shift adds its Day hours to the Day column and its Night hours to the Night column, each on the date that shift is dated. A shift with a missing clock-in or clock-out has no hours until it is corrected.'
+    ]
   };
 }
 

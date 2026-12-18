@@ -40,6 +40,8 @@ function cellValue(col, v) {
     case 'time':
     case 'datetime': return excelEat(v);
     case 'pct': return typeof v === 'number' ? v / 100 : v;
+    // A real duration (a fraction of a day), so it still adds up in Excel.
+    case 'hm': return typeof v === 'number' ? v / 24 : v;
     case 'status': return String(v).split(',').map((k) => TAG_LABEL[k] || k).join(' · ');
     default: return v;
   }
@@ -49,6 +51,7 @@ const NUM_FMT = {
   time: 'hh:mm',
   datetime: 'dd mmm yyyy hh:mm',
   hours: '0.00',
+  hm: '[h]:mm',
   pct: '0.0%',
   int: '0',
   minutes: '0" min"'

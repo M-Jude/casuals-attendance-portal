@@ -11,7 +11,7 @@ const { formatCell, generatedStamp, dayMark, DAY_MARK_COLOR } = require('./repor
 const M = 36;
 const TONE = { navy: C.navy2, teal: C.teal, ok: STATUS['on-time'].bar, warn: STATUS.late.bar, grey: STATUS['no-checkout'].bar, critical: STATUS['no-show'].bar };
 const CODE = { D: ['#9A5B00', '#FFF3D6'], N: ['#4338CA', '#E9EBFD'], DN: [C.tealDark, C.tealSoft], A: ['#B3362A', '#FBE5E2'] };
-const NUMERIC = new Set(['hours', 'int', 'pct', 'minutes', 'time', 'code']);
+const NUMERIC = new Set(['hours', 'hm', 'int', 'pct', 'minutes', 'time', 'code']);
 
 function layout(landscape) {
   const pageW = landscape ? 841.89 : 595.28;
