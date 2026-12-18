@@ -70,6 +70,10 @@ const REPORT_TYPES = [
     description: 'One line per date: how many worked Day and Night, late, absent and hours.'
   },
   {
+    id: 'daily-hours', name: 'Daily hours summary', roles: EVERYONE, periods: ['day', 'week', 'month', 'range', 'all'], defaultPeriod: 'month',
+    description: 'One line per date: total hours worked on the Day shift, on the Night shift, and both together. No worker names. Over more than one month, a section per month and a month-by-month total.'
+  },
+  {
     id: 'crew', name: 'Crew performance', roles: EVERYONE, periods: ['day', 'week', 'month', 'range', 'all'], defaultPeriod: 'week',
     description: 'Each crew shift by shift: scheduled, worked, late, absent, hours and approval state.'
   },
@@ -105,7 +109,8 @@ const COLUMN_LABELS = {
   batch: 'Batch', state: 'State', records: 'Records', dueAt: 'Approvable from',
   escalatedAt: 'Escalated', approvedAt: 'Approved at', approvedBy: 'Approved by',
   waitHours: 'Wait (h)', comment: 'Comment',
-  double: 'Double shifts', doubleHours: 'Double-shift hours', changeover: 'Changeover'
+  double: 'Double shifts', doubleHours: 'Double-shift hours', changeover: 'Changeover',
+  dayHours: 'Day hours', nightHours: 'Night hours', month: 'Month'
 };
 
 const REPORT_COLUMNS = {
@@ -117,6 +122,7 @@ const REPORT_COLUMNS = {
   hours: ['id', 'worker', 'crew', 'day', 'night', 'double', 'worked', 'hours', 'doubleHours', 'approvedShifts', 'approvedHours', 'pendingShifts', 'pendingHours', 'changed'],
   exceptions: ['date', 'shift', 'id', 'worker', 'crew', 'scheduled', 'checkIn', 'checkOut', 'minutes', 'missing', 'source', 'changeover', 'status', 'hours', 'late', 'noShow', 'earlyOut', 'issues'],
   'daily-totals': ['date', 'day', 'night', 'double', 'worked', 'late', 'missing', 'noShow', 'hours', 'approved'],
+  'daily-hours': ['date', 'month', 'dayHours', 'nightHours', 'hours'],
   crew: ['crew', 'date', 'shift', 'workers', 'scheduled', 'worked', 'double', 'late', 'missing', 'noShow', 'hours', 'rate', 'approved', 'approval'],
   approvals: ['batch', 'state', 'records', 'dueAt', 'escalatedAt', 'approvedAt', 'approvedBy', 'waitHours', 'comment'],
   detailed: ['date', 'shift', 'id', 'worker', 'crew', 'checkIn', 'checkOut', 'hours', 'status', 'flags', 'approval']
@@ -873,6 +879,69 @@ function buildDailyTotals(ctx, rows) {
   };
 }
 
+// Hours per date, split by shift. A double shift's hours are already shared
+// between its two records (normalizeDoubles), so each part lands in its own
+// shift's column on its own date — a Night into the next morning's Day adds
+// to Night on the first date and Day on the next.
+function buildDailyHours(ctx, rows, period) {
+  const byDate = new Map(datesIn(period.from, period.to).map((d) => [d, { date: d, dayHours: 0, nightHours: 0, hours: 0 }]));
+  for (const r of rows) {
+    const line = byDate.get(dateStrOf(r.date));
+    if (!line || !r.hoursWorked) continue;
+    if (r.shift.name === 'Night') line.nightHours += r.hoursWorked; else line.dayHours += r.hoursWorked;
+    line.hours += r.hoursWorked;
+  }
+  const lines = [...byDate.values()].map((l) => ({ ...l, dayHours: round2(l.dayHours), nightHours: round2(l.nightHours), hours: round2(l.hours) }));
+  const sumOf = (list, k) => round2(list.reduce((a, l) => a + l[k], 0));
+  const totalsOf = (list) => ({ dayHours: sumOf(list, 'dayHours'), nightHours: sumOf(list, 'nightHours'), hours: sumOf(list, 'hours') });
+  const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+  const columns = [
+    { ...COL.date, width: 1.8 },
+    { key: 'dayHours', label: 'Day hours', type: 'hours', width: 1 },
+    { key: 'nightHours', label: 'Night hours', type: 'hours', width: 1 },
+    { key: 'hours', label: 'Total hours', type: 'hours', width: 1 }
+  ];
+
+  const byMonth = new Map();
+  for (const l of lines) {
+    const m = l.date.slice(0, 7);
+    if (!byMonth.has(m)) byMonth.set(m, []);
+    byMonth.get(m).push(l);
+  }
+  const monthName = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+  const grand = totalsOf(lines);
+
+  let sections;
+  if (byMonth.size <= 1) {
+    sections = [{ title: 'Per day', note: days(lines.length), columns, rows: lines, totals: { date: `Total, ${days(lines.length)}`, ...grand } }];
+  } else {
+    // Longer than a month: a section per month, then a month-by-month recap
+    // ending in the period's total.
+    sections = [...byMonth.entries()].map(([m, list]) => ({
+      title: monthName(m), note: days(list.length), columns, rows: list, totals: { date: `${monthName(m)} total`, ...totalsOf(list) }
+    }));
+    sections.push({
+      title: 'Period total',
+      note: `${byMonth.size} months · ${days(lines.length)}`,
+      columns: [{ key: 'month', label: 'Month', type: 'text', width: 1.8 }, ...columns.slice(1)],
+      rows: [...byMonth.entries()].map(([m, list]) => ({ month: monthName(m), ...totalsOf(list) })),
+      totals: { month: `Total, ${days(lines.length)}`, ...grand }
+    });
+  }
+
+  return {
+    title: 'Daily hours summary',
+    kpis: [
+      { label: 'Total hours', value: grand.hours.toFixed(1), sub: `over ${days(lines.length)}`, tone: 'navy' },
+      { label: 'Day shift hours', value: grand.dayHours.toFixed(1), sub: 'including the Day part of double shifts', tone: 'teal' },
+      { label: 'Night shift hours', value: grand.nightHours.toFixed(1), sub: 'including the Night part of double shifts', tone: 'teal' },
+      { label: 'Average per day', value: lines.length ? (grand.hours / lines.length).toFixed(1) : '0.0', sub: 'hours across both shifts', tone: 'grey' }
+    ],
+    sections,
+    notes: ['A double shift adds its Day hours to the Day column and its Night hours to the Night column, each on the date that shift is dated. A shift with a missing clock-in or clock-out has no hours until it is corrected.']
+  };
+}
+
 function buildCrew(ctx, rows) {
   const byCrew = new Map();
   for (const r of rows) {
@@ -1115,6 +1184,7 @@ const BUILDERS = {
   hours: buildHours,
   exceptions: buildExceptions,
   'daily-totals': buildDailyTotals,
+  'daily-hours': buildDailyHours,
   crew: buildCrew,
   approvals: buildApprovals,
   detailed: buildDetailed

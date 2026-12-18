@@ -512,6 +512,7 @@ records only; supervisors: their crew only).
 | Hours & payroll | week, month, range, all | shifts and hours, approved vs awaiting approval |
 | Exceptions | any | late (minutes late), absences, missing punches, early outs, multiple punches, unscheduled, worst offenders |
 | Daily headcount | week, month, range, all | one line per date |
+| Daily hours summary | day, week, month, range, all | hours per date, Day and Night columns (double shifts split between them), no workers; a section per month past one month, then a period total |
 | Crew performance | any | each crew shift by shift, with approval state |
 | Approval status | week, month, range, all | approval batches, who approved when, escalations (not Finance) |
 | Detailed records | any | every shift record with all fields |
