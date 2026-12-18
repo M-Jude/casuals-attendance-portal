@@ -11,6 +11,12 @@ function fmtDateTime(ts) {
   return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${d.toISOString().slice(11, 16)}`;
 }
 
+// Decimal hours as hours:minutes — 15.85 -> "15:51" (0.85 h x 60 = 51 min).
+function hoursToHm(h) {
+  const mins = Math.round(h * 60);
+  return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;
+}
+
 // `blank` is what an empty value prints as.
 function formatCell(col, value, { blank = '' } = {}) {
   if (value == null || value === '') return blank;
@@ -23,6 +29,8 @@ function formatCell(col, value, { blank = '' } = {}) {
       return fmtDateTime(value);
     case 'hours':
       return typeof value === 'number' ? value.toFixed(2) : String(value);
+    case 'hm':
+      return typeof value === 'number' ? hoursToHm(value) : String(value);
     case 'pct':
       return typeof value === 'number' ? `${value.toFixed(value % 1 ? 1 : 0)}%` : String(value);
     case 'minutes':
@@ -48,4 +56,4 @@ function generatedStamp(date) {
   return `${fmtDateTime(date)} EAT`;
 }
 
-module.exports = { formatCell, fmtDateTime, generatedStamp, dayMark, DAY_MARK_COLOR };
+module.exports = { formatCell, hoursToHm, fmtDateTime, generatedStamp, dayMark, DAY_MARK_COLOR };
