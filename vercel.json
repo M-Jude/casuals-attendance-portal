@@ -1,0 +1,39 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "prisma generate && vite build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.js": { "maxDuration": 300 }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ],
+  "schedules": {
+    "sync": {
+      "schedule": "0 * * * *",
+      "timezone": "Africa/Kampala",
+      "path": "/api/cron/sync",
+      "requestMethod": "GET"
+    },
+    "frequent": {
+      "schedule": "15,30,45 * * * *",
+      "timezone": "Africa/Kampala",
+      "path": "/api/cron/frequent",
+      "requestMethod": "GET"
+    },
+    "profiling": {
+      "schedule": "30 3 * * *",
+      "timezone": "Africa/Kampala",
+      "path": "/api/cron/profiling",
+      "requestMethod": "GET"
+    },
+    "digest": {
+      "schedule": "0 7 * * 1",
+      "timezone": "Africa/Kampala",
+      "path": "/api/cron/digest",
+      "requestMethod": "GET"
+    }
+  }
+}

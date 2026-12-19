@@ -4,3 +4,6 @@ node_modules/
 .claude/
 dist/
 version.json
+.vercel
+.env*
+!.env.example

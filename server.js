@@ -3,46 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cron = require('node-cron');
-const { syncAttendance } = require('./sync/attendanceSync');
-const { runApprovalJobs } = require('./sync/approvalJobs');
-const { runProfiling } = require('./sync/profilingJob');
-const { recomputeLookback } = require('./services/recompute');
-const { runWeeklyDigest } = require('./sync/weeklyDigest');
-const { runLiveSync, withSyncLock, markFullSync, markFullSyncFailed } = require('./services/liveSync');
-
-const app = express();
-
-// Client IP addresses for the audit log. Behind a reverse proxy (IIS, nginx,
-// or Vite's dev proxy) the real address is in X-Forwarded-For, which is only
-// believed from a trusted hop. Default: loopback, i.e. a proxy on this same
-// machine. Set TRUST_PROXY to a hop count, an address/subnet, or "false".
-const trustProxy = process.env.TRUST_PROXY ?? 'loopback';
-app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true' ? true : trustProxy === 'false' ? false : trustProxy);
-
-app.use(express.json());
-app.use('/api', require('./middleware/auditTrail'));         // audit log: every change, download and sign-in
-
-// Liveness probe for the deploy script — registered before the routers so
-// it never goes through their auth middleware.
-app.get('/api/health', (req, res) => res.json({ ok: true }));
-
-app.use('/api/auth', require('./routes/auth'));             // POST /login, GET /me
-app.use('/api', require('./routes/users'));                // accounts (System Admin, HR)
-app.use('/api', require('./routes/attendance'));           // POST /attendance/sync, GET /attendance (raw punches)
-app.use('/api', require('./routes/attendanceExport'));     // GET /attendance/export
-app.use('/api', require('./routes/attendanceSummary'));    // GET /attendance/summary, /attendance/punches
-app.use('/api', require('./routes/punches'));              // POST /punches/:id/set-aside, /punches/:id/restore
-app.use('/api', require('./routes/attendanceReport'));     // GET /attendance/report.pdf
-app.use('/api', require('./routes/reports'));              // report catalog + GET /reports/:type (json, csv, xlsx, pdf)
-app.use('/api', require('./routes/myAttendance'));         // GET /me/attendance (the account holder's own shifts)
-app.use('/api', require('./routes/live'));                 // GET /live (who's in on a crew's current shift)
-app.use('/api', require('./routes/shifts'));               // shift rules
-app.use('/api', require('./routes/schedules'));            // crews, rotations, worker schedules, exceptions, pattern review
-app.use('/api', require('./routes/approvals'));            // shift approvals
-app.use('/api', require('./routes/notifications'));        // in-app notifications
-app.use('/api', require('./routes/audit'));                // audit log (System Admin, Auditor)
-app.use('/api', require('./routes/system'));               // GET /system/status (System Admin, Auditor)
-app.use('/api', require('./routes/overview'));             // GET /overview (Director, HR, System Admin, Auditor)
+const app = require('./app');
+const { runSyncAndSummaries, runApprovalJobs, runLiveSync, runProfiling, runWeeklyDigest } = require('./services/scheduledJobs');
 
 // In production the built React app (`npm run build` → dist/) is served from
 // here too, so the portal and API share one origin. In development Vite
@@ -61,23 +23,6 @@ app.listen(PORT, process.env.HOST, () => {
 });
 
 const EAT = { timezone: 'Africa/Kampala' };
-
-// Summaries are rebuilt from scratch over the same lookback window the punch
-// sync just covered (approved rows stay locked — see computeDailySummaries).
-// Runs under the shared sync lock so it never overlaps a live sync.
-async function runSyncAndSummaries() {
-  await withSyncLock(async () => {
-    try {
-      await syncAttendance();
-      await recomputeLookback();
-      markFullSync();
-    } catch (err) {
-      markFullSyncFailed(err);
-      throw err;
-    }
-  });
-  await runApprovalJobs();
-}
 
 function logFailure(label) {
   return (err) => console.error(`${label} failed:`, err);

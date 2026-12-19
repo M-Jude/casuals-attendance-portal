@@ -25,8 +25,17 @@ function getAgent() {
 
   return new https.Agent({
     rejectUnauthorized: true,
-    ca: process.env.BIOSTAR_CA_CERT ? require('fs').readFileSync(process.env.BIOSTAR_CA_CERT) : undefined
+    ca: caCert()
   });
+}
+
+// BIOSTAR_CA_CERT is a path to the CA file, or (where there's no disk to put
+// it on, e.g. Vercel) the PEM text itself.
+function caCert() {
+  const value = process.env.BIOSTAR_CA_CERT;
+  if (!value) return undefined;
+  if (value.includes('-----BEGIN')) return value.replace(/\\n/g, '\n');
+  return require('fs').readFileSync(value);
 }
 
 // Pulls a specific cookie's raw name=value pair out of a Set-Cookie header
